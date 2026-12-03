@@ -392,8 +392,10 @@ function cust(){
   if(c){const en=(S.ledger[c.id]?.entries||[]).slice().sort((a,b)=>b.t-a.t),b=bal(c.id);
     det=`<div class="card" style="margin-bottom:18px"><div class="row between"><h2 style="margin:0">${esc(c.name)}${c.phone?` <span class="muted" dir="ltr">${esc(c.phone)}</span>`:''}</h2><button class="x" style="color:inherit" data-closecust>رجوع</button></div>
     <div class="row between" style="margin:10px 0"><span class="muted">${b>0?'عليه':b<0?'ليه عندك':'الحساب'}</span><span class="total ${b>0?'neg':''}">${fmt(Math.abs(b))}</span></div>
+    <form class="form" id="fOld" style="margin-bottom:12px"><label>دين قديم (من قبل السيستم)<input name="amount" type="number" inputmode="decimal" min="0" step="any" required></label><label>البيان<input name="note" maxlength="80" placeholder="مثلًا: 2 مياه كبيرة و1 مياه صغيرة"></label><button class="btn ghost">ضيفه على الحساب</button></form>
+    <p class="muted" style="margin:0 0 12px">الدين القديم بيتضاف على حساب العميل بس، ومش بيأثر على المخزون ولا المبيعات ولا الدرج.</p>
     <form class="form" id="fCol"><label>مبلغ التحصيل<input name="amount" type="number" inputmode="decimal" min="0" step="any" required></label><label>طريقة الدفع<select name="pay"><option value="cash">كاش في الدرج</option><option value="insta">إنستاباي</option></select></label><button class="btn dark">سجّل التحصيل</button></form>
-    <h3>كشف الحساب</h3>${en.length?`<div class="scroll"><table class="stack"><thead><tr><th>التاريخ</th><th>البيان</th><th class="num">عليه</th><th class="num">دفع</th><th></th></tr></thead><tbody>${en.map(e=>`<tr><td>${esc(e.date)} ${tm(e.t)}</td><td>${e.type==='open'?'رصيد سابق':e.type==='pay'?'تحصيل '+(PAY[e.pay]||''):esc(e.note||'بيع آجل')}</td><td class="num">${e.type!=='pay'?fmt(e.amount):''}</td><td class="num">${e.type==='pay'?fmt(e.amount):''}</td><td>${e.type==='pay'?`<button class="x" data-delcol="${esc(e.date)}:${esc(e.id)}">حذف</button>`:''}</td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">مفيش حركات لسه.</p>'}</div>`}
+    <h3>كشف الحساب</h3>${en.length?`<div class="scroll"><table class="stack"><thead><tr><th>التاريخ</th><th>البيان</th><th class="num">عليه</th><th class="num">دفع</th><th></th></tr></thead><tbody>${en.map(e=>`<tr><td>${esc(e.date)} ${tm(e.t)}</td><td>${e.type==='open'?'رصيد سابق'+(e.note?' · '+esc(e.note):''):e.type==='pay'?'تحصيل '+(PAY[e.pay]||''):esc(e.note||'بيع آجل')}</td><td class="num">${e.type!=='pay'?fmt(e.amount):''}</td><td class="num">${e.type==='pay'?fmt(e.amount):''}</td><td>${e.type==='pay'?`<button class="x" data-delcol="${esc(e.date)}:${esc(e.id)}">حذف</button>`:e.type==='open'?`<button class="x" data-delopen="${esc(e.id)}">حذف</button>`:''}</td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">مفيش حركات لسه.</p>'}</div>`}
   return det+`<h2>العملاء</h2><form class="card form" id="fCust"><label>اسم العميل<input name="name" required maxlength="60"></label><label>الموبايل<input name="phone" inputmode="tel" maxlength="20"></label><label>رصيد سابق عليه<input name="open" type="number" step="any" min="0" value="0"></label><button class="btn dark">ضيف العميل</button></form>
   <div class="scroll" style="margin-top:12px">${cl.length?`<table class="stack"><thead><tr><th>العميل</th><th>الموبايل</th><th class="num">عليه</th><th></th></tr></thead><tbody>${cl.map(x=>{const b=bal(x.id);return `<tr><td>${esc(x.name)}</td><td dir="ltr" style="text-align:end">${esc(x.phone)}</td><td class="num ${b>0?'neg':''}">${fmt(b)}</td><td><button class="x" style="color:inherit" data-cust="${esc(x.id)}">كشف حساب</button></td></tr>`}).join('')}</tbody></table>`:'<p class="empty">مفيش عملاء لسه. ضيف عميل هنا، أو من شاشة البيع لما تختار آجل.</p>'}</div>
   <p class="muted">إجمالي الآجل برّه: <strong>${fmt(totalOut())}</strong>. البيع الآجل بيدخل في المبيعات والربح، لكن مش بيدخل الدرج غير لما تسجّل التحصيل.</p>`;
@@ -444,6 +446,10 @@ document.addEventListener('click',ev=>{
     const [date,id]=d.delcol.split(':');const cid=S.selCust;
     dayWrite(date,x=>{x.collections=x.collections.filter(r=>r.id!==id)},'اتحذف التحصيل');
     ledgerWrite(cid,x=>{x.entries=x.entries.filter(e=>e.id!==id)});return;
+  }
+  if(d.delopen){
+    if(b.dataset.armed!=='1'){b.dataset.armed='1';b.textContent='متأكد؟';setTimeout(()=>{if(b.isConnected){b.dataset.armed='';b.textContent='حذف'}},3000);return}
+    const id=d.delopen;ledgerWrite(S.selCust,x=>{x.entries=x.entries.filter(e=>e.id!==id)}).then(()=>toast('اتحذف'));return;
   }
   if(d.cust){S.selCust=d.cust;render();window.scrollTo(0,0);return}
   if('closecust' in d){S.selCust=null;render();return
@@ -500,7 +506,9 @@ document.addEventListener('submit',ev=>{ev.preventDefault();const f=ev.target,v=
     db.doc('items/'+id).set(doc).then(()=>{S.edit=null;toast('اتحفظ');render()}).catch(()=>toast('ما اتحفظش',true))}
   if(f.id==='fCust'){const n=(v.name||'').trim();if(!n)return;const id=uid(),o=num(v.open);
     db.doc('customers/'+id).set({name:n,phone:(v.phone||'').trim(),active:true,t0:Date.now()}).then(()=>{toast('اتضاف '+n);f.reset()}).catch(()=>toast('ما اتحفظش',true));
-    if(o>0)ledgerWrite(id,x=>x.entries.push({id:uid(),t:Date.now(),date:today(),type:'open',amount:r2(o)}));}
+    if(o>0)ledgerWrite(id,x=>x.entries.push({id:uid(),t:Date.now(),date:today(),type:'open',amount:r2(o),note:'دين قديم'}));}
+  if(f.id==='fOld'){const a=num(v.amount),cid=S.selCust;if(a<=0||!cid)return;
+    ledgerWrite(cid,x=>x.entries.push({id:uid(),t:Date.now(),date:today(),type:'open',amount:r2(a),note:(v.note||'').trim()})).then(()=>toast('اتضاف '+fmt(a)+' على الحساب'));f.reset();return}
   if(f.id==='fCol'){const a=num(v.amount),cid=S.selCust;if(a<=0||!cid)return;const c={id:uid(),t:Date.now(),cust:cid,custName:S.customers[cid]?.name||'',amount:r2(a),pay:v.pay};
     dayWrite(today(),x=>x.collections.push(c),'اتسجل تحصيل '+fmt(a));
     ledgerWrite(cid,x=>x.entries.push({id:c.id,t:c.t,date:today(),type:'pay',amount:c.amount,pay:c.pay}));f.reset();}
