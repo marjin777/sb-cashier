@@ -1,11 +1,32 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /{document=**} {
-      allow read, write: if request.auth != null && (
+    function signedIn() { return request.auth != null && request.auth.token.email != null; }
+    function phone() { return request.auth.token.email.split('@')[0]; }
+    function isAdmin() {
+      return signedIn() && (
         request.auth.token.email in ['201099712351@sb-cashier.app', '201113288951@sb-cashier.app']
         || (request.auth.token.email_verified == true
             && request.auth.token.email.lower() in ['raafattaha34@gmail.com', 'marjinagency@gmail.com']));
     }
+    function isCashier() {
+      return signedIn() && request.auth.token.email.matches('^201[0-9]{9}@sb-cashier[.]app$')
+        && exists(/databases/$(database)/documents/cashiers/$(phone()));
+    }
+    // Admins: everything.
+    match /{document=**} { allow read, write: if isAdmin(); }
+    // Cashiers: only what the sale screen needs.
+    match /cashiers/{p} { allow read: if signedIn() && p == phone(); }
+    // Anyone who signed up with a phone can ask for access; only an admin approves.
+    match /requests/{p} {
+      allow read: if signedIn() && p == phone();
+      allow create: if signedIn() && p == phone() && request.auth.token.email.matches('^201[0-9]{9}@sb-cashier[.]app$')
+        && request.resource.data.keys().hasOnly(['name', 't']);
+    }
+    match /items/{id} { allow read: if isCashier(); }
+    match /settings/main { allow read: if isCashier(); }
+    match /customers/{id} { allow read, create: if isCashier(); }
+    match /days/{date} { allow read, write: if isCashier(); }
+    match /ledger/{id} { allow read, write: if isCashier(); }
   }
 }
