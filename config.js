@@ -9,5 +9,9 @@ window.FIREBASE_CONFIG = {
   appId: "1:1073568494887:web:55e1a59b0deef183e26502"
 };
 
-// Only these Google accounts can open the cashier. Keep this list the same as in firestore.rules.
+// Only these mobile numbers can open the cashier. Keep this list the same as in firestore.rules.
+// Each number signs in with a password; the first time, its owner sets the password.
+window.ALLOWED_PHONES = ['01099712351', '01113288951'];
+
+// These Google accounts can also sign in with the Google button.
 window.ALLOWED_EMAILS = ['raafattaha34@gmail.com', 'marjinagency@gmail.com'];
