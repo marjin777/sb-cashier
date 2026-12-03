@@ -221,7 +221,7 @@ window.bootApp=(adapter,info={})=>{
   db.collection('cashiers').onSnapshot(s=>{S.cashiers={};s.docs.forEach(d=>S.cashiers[d.id]={...d.data(),id:d.id});render()},()=>{});
   db.collection('ledger').onSnapshot(s=>{S.ledger={};s.docs.forEach(d=>S.ledger[d.id]=d.data());render()},()=>{});
   db.collection('ledgerq').onSnapshot(s=>{S.ledgerq={};s.docs.forEach(d=>S.ledgerq[d.id]={...d.data(),id:d.id});drainQueue();render()},()=>{});
-  db.doc('settings/main').onSnapshot(s=>{if(s.exists)S.settings={...S.settings,...s.data()};render();if(s.exists&&s.data().v!==2)migrate()},()=>{});
+  db.doc('settings/main').onSnapshot(s=>{if(s.exists)S.settings={...S.settings,...s.data()};else if(!s.metadata?.fromCache)S.err='الإعدادات (رصيد الدرج والإيجار) مش موجودة. اكتبها تاني من "الأصناف والإعدادات".';render();if(s.exists&&s.data().v!==2)migrate()},()=>{});
   db.collection('counts').orderBy('t','desc').limit(400).onSnapshot(s=>{S.counts=s.docs.map(d=>({...d.data(),id:d.id}));subscribeDays();render()},()=>{});
 };
 const draining=new Set();
@@ -333,7 +333,7 @@ function sell(){
   <div class="row" style="margin-bottom:12px"><span class="muted">الدفع</span><div class="seg" role="group" aria-label="طريقة الدفع"><button data-pay="cash" aria-pressed="${S.pay==='cash'}">كاش</button><button data-pay="insta" aria-pressed="${S.pay==='insta'}">إنستاباي</button><button data-pay="credit" aria-pressed="${S.pay==='credit'}">آجل</button><button data-pay="split" aria-pressed="${S.pay==='split'}">مقسّم</button></div></div>
   ${S.pay==='split'?`<div class="form" style="margin-bottom:8px"><label>المدفوع كاش<input id="splitCash" type="number" inputmode="decimal" min="0" step="any" value="${esc(S.split.cash)}"></label><label>المدفوع إنستاباي<input id="splitInsta" type="number" inputmode="decimal" min="0" step="any" value="${esc(S.split.insta)}"></label></div>
   <p class="muted" style="margin:0 0 12px">${rest>0.004?'الباقي <strong class="neg">'+fmt(rest)+'</strong> هيتسجل آجل على العميل':rest<-0.004?'<strong class="neg">المدفوع أكتر من الإجمالي بـ '+fmt(-rest)+'</strong>':'المبلغ متغطي كله'}</p>`:''}
-  ${needCust?`<div class="form" style="margin-bottom:12px"><label>العميل<select id="custSel"><option value="">اختار العميل</option>${custList().map(c=>`<option value="${esc(c.id)}" ${S.cust===c.id?'selected':''}>${esc(c.name)}${S.role==='cashier'?'':' (عليه '+fmt(bal(c.id))+')'}</option>`).join('')}</select></label><label>أو عميل جديد<input id="newCust" maxlength="60" placeholder="اسم العميل" value="${esc(S.newCust)}"></label></div>`:''}
+  ${needCust?`<div class="form" style="margin-bottom:12px"><label>العميل<select id="custSel"><option value="">اختار العميل</option>${custList().map(c=>`<option value="${esc(c.id)}" ${S.cust===c.id?'selected':''}>${esc(c.name)}${S.role==='cashier'?'':' (عليه '+fmt(bal(c.id))+')'}</option>`).join('')}</select></label><label>أو عميل جديد<input id="newCust" maxlength="60" placeholder="اسم العميل" value="${esc(S.newCust)}"></label>${S.newCust.trim()&&!S.cust?`<label>موبايل العميل (اختياري)<input id="newCustPhone" type="tel" inputmode="tel" dir="ltr" maxlength="20" placeholder="01xxxxxxxxx" value="${esc(S.newCustPhone||'')}"></label>`:''}</div>`:''}
   ${saved>0?`<div class="row between muted"><span>قبل الخصم ${fmt(listSub)}</span><span>خصم ${fmt(saved)}</span></div>`:''}
   <div class="row between" style="margin-bottom:12px"><span class="muted">الإجمالي</span><span class="total">${fmt(tot)}</span></div>
   <button class="btn wide" data-sale ${tot||lines?'':'disabled'}>${S.pay==='credit'?'سجّل على الحساب':'سجّل البيع'}</button></section></div>
@@ -506,7 +506,7 @@ document.addEventListener('click',ev=>{
     const sale={id:uid(),t:Date.now(),by:S.who,pay:S.pay,pays,cap:S.disc==='cap',disc:r2(listSub-tot),lines,total:tot,cost:r2(lines.reduce((a,l)=>a+l.c*l.q,0))};
     if(pays.credit>0.004){
       let cid=S.cust;const nn=S.newCust.trim();
-      if(!cid&&nn){const ex=custList().find(c=>c.name===nn);cid=ex?ex.id:uid();if(!ex)db.doc('customers/'+cid).set({name:nn,phone:'',active:true,t0:Date.now()}).catch(()=>toast('العميل ما اتحفظش',true))}
+      if(!cid&&nn){const ex=custList().find(c=>c.name===nn);cid=ex?ex.id:uid();if(!ex)db.doc('customers/'+cid).set({name:nn,phone:(S.newCustPhone||'').trim(),active:true,t0:Date.now()}).catch(()=>toast('العميل ما اتحفظش',true))}
       if(!cid){toast('اختار العميل أو اكتب اسمه للمبلغ الآجل',true);return}
       sale.cust=cid;sale.custName=S.customers[cid]?.name||nn;
       const paid=r2(pays.cash+pays.insta);
@@ -514,7 +514,7 @@ document.addEventListener('click',ev=>{
       saleAdd(sale,'اتسجل '+fmt(pays.credit)+' آجل على '+sale.custName);
       creditAdd(cid,{id:sale.id,t:sale.t,date:today(),type:'sale',amount:pays.credit,note});
     } else saleAdd(sale,'اتسجل البيع: '+fmt(sale.total));
-    S.cart={};S.disc='none';S.discAmt='';S.split={cash:'',insta:''};S.cust='';S.newCust='';S.pay='cash';render();return;
+    S.cart={};S.disc='none';S.discAmt='';S.split={cash:'',insta:''};S.cust='';S.newCust='';S.newCustPhone='';S.pay='cash';render();return;
   }
   if(d.disc){S.disc=d.disc;render();return}
   if(d.del){
@@ -575,6 +575,7 @@ document.addEventListener('input',ev=>{const t=ev.target;
   if(t.id==='discAmt'){S.discAmt=t.value;pending=true}
   if(t.id==='splitCash'){S.split.cash=t.value;pending=true}
   if(t.id==='splitInsta'){S.split.insta=t.value;pending=true}
+  if(t.id==='newCustPhone'){S.newCustPhone=t.value;pending=true}
   if(t.id==='newCust'){S.newCust=t.value;if(t.value)S.cust='';pending=true}
 });
 document.addEventListener('submit',ev=>{ev.preventDefault();const f=ev.target,v=Object.fromEntries(new FormData(f));
