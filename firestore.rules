@@ -15,18 +15,21 @@ service cloud.firestore {
     }
     // Admins: everything.
     match /{document=**} { allow read, write: if isAdmin(); }
-    // Cashiers: only what the sale screen needs.
+    // Access requests and approval.
     match /cashiers/{p} { allow read: if signedIn() && p == phone(); }
-    // Anyone who signed up with a phone can ask for access; only an admin approves.
     match /requests/{p} {
       allow read: if signedIn() && p == phone();
       allow create: if signedIn() && p == phone() && request.auth.token.email.matches('^201[0-9]{9}@sb-cashier[.]app$')
         && request.resource.data.keys().hasOnly(['name', 't']);
     }
+    // Cashiers: only what the sale screen needs. No costs, stock, purchases, expenses, drawer or balances.
     match /items/{id} { allow read: if isCashier(); }
-    match /settings/main { allow read: if isCashier(); }
+    match /pub/settings { allow read: if isCashier(); }
     match /customers/{id} { allow read, create: if isCashier(); }
-    match /days/{date} { allow read, write: if isCashier(); }
-    match /ledger/{id} { allow read, write: if isCashier(); }
+    match /sales/{id} {
+      allow read: if isCashier() && resource.data.t >= request.time.toMillis() - 172800000;
+      allow create: if isCashier() && request.resource.data.byId == phone() && !('cost' in request.resource.data);
+    }
+    match /ledgerq/{id} { allow create: if isCashier() && request.resource.data.by == phone(); }
   }
 }

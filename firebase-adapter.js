@@ -89,6 +89,6 @@ if (!cfg || !cfg.apiKey) {
     if (!role) { form.hidden = false; msg('الحساب ده مش مسموح له يدخل.'); A.signOut(auth); return; }
     $('gate').hidden = true; $('main').hidden = false; $('tabs').hidden = role !== 'admin'; $('pills').hidden = role !== 'admin';
     const w = $('who'); w.hidden = false; const who = cname || (d ? '0' + d.slice(2) : em.split('@')[0]); w.textContent = 'خروج (' + who + ')';
-    if (!booted) { booted = true; window.bootApp(adapter, { role, who }); }
+    if (!booted) { booted = true; window.bootApp(adapter, { role, who, whoId: d || em }); }
   });
 }

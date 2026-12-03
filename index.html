@@ -112,7 +112,7 @@ td.num,th.num{text-align:end;white-space:nowrap;font-variant-numeric:tabular-num
 <main id="main" hidden></main>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="config.js?v=5"></script>
-<script type="module" src="firebase-adapter.js?v=7"></script>
+<script type="module" src="firebase-adapter.js?v=8"></script>
 <script>
 {
 const S={items:{},settings:{rent:4000,capPct:15,openCash:0,openInsta:0},days:{},counts:[],cart:{},pay:'cash',disc:'none',discAmt:'',split:{cash:'',insta:''},tab:'sell',period:'today',from:'',to:'',edit:null,cc:{cash:'',insta:''},sc:{},range:null,loaded:false,err:'',role:'admin',who:'',cashiers:{},requests:{},customers:{},ledger:{},cust:'',newCust:'',selCust:null};
@@ -177,51 +177,120 @@ function neededStart(){
 }
 
 /* ---------- database ---------- */
+let SD={sales:{},ops:{},costs:{},costsLoaded:false},itemCostLoaded=false,unSales=null,unOps=null,unCosts=null,itemPub={},itemCost={},costFixing=new Set();
+function mergeItems(){S.items={};for(const [id,p] of Object.entries(itemPub))S.items[id]={...p,...(itemCost[id]||{}),id}}
+function assemble(sales,ops,costs){
+  const D={},g=d=>D[d]||(D[d]={date:d,sales:[],purchases:[],expenses:[],collections:[]});
+  for(const o of ops){const x=g(o.date);x.purchases=o.purchases||[];x.expenses=o.expenses||[];x.collections=o.collections||[]}
+  for(const s of sales){const c=costs[s.id];const lines=(s.lines||[]).map((l,i)=>({...l,c:c&&c.lc?num(c.lc[i]):num(S.items[l.i]?.cost)}));
+    g(s.date).sales.push({...s,lines,cost:c?num(c.cost):r2(lines.reduce((a,l)=>a+l.c*l.q,0))})}
+  for(const x of Object.values(D))x.sales.sort((a,b)=>a.t-b.t);return D;
+}
+function rebuildDays(){
+  S.days=assemble(Object.values(SD.sales),Object.values(SD.ops),SD.costs);
+  if(S.role!=='cashier'&&S.itemsLoaded&&itemCostLoaded&&SD.costsLoaded&&S.settings.v===2)for(const s of Object.values(SD.sales)){
+    // A cashier's sale has no cost: fix it at today's purchase price, once, from an admin's screen.
+    if(SD.costs[s.id]||costFixing.has(s.id))continue;costFixing.add(s.id);
+    const lc=(s.lines||[]).map(l=>num(S.items[l.i]?.cost));
+    db.doc('salecost/'+s.id).set({date:s.date,lc,cost:r2(lc.reduce((a,c,i)=>a+c*s.lines[i].q,0))}).catch(()=>costFixing.delete(s.id));
+  }
+}
+const onErr=e=>{S.err='مش قادر يوصل للبيانات دلوقتي ('+(e.code||'')+')';render()};
+const loaded=()=>{S.loaded=true;clearTimeout(loadTimer);S.err='';rebuildDays();render()};
 function subscribeDays(){
-  const s=S.role==='cashier'?today():neededStart();if(s===dayStart)return;dayStart=s;
-  if(unDays)unDays();
-  unDays=db.collection('days').where('date','>=',s).onSnapshot(snap=>{
-    S.days={};snap.docs.forEach(d=>S.days[d.id]=d.data());S.loaded=true;clearTimeout(loadTimer);S.err='';render();
-  },e=>{S.err='مش قادر يوصل للبيانات دلوقتي ('+(e.code||'')+')';render()});
+  if(S.role==='cashier'){
+    if(dayStart)return;dayStart=today();const t0=new Date();t0.setHours(0,0,0,0);
+    unSales=db.collection('sales').where('t','>=',t0.getTime()).onSnapshot(snap=>{SD.sales={};snap.docs.forEach(d=>SD.sales[d.id]={...d.data(),id:d.id});loaded()},onErr);
+    return;
+  }
+  const s=neededStart();if(s===dayStart)return;dayStart=s;
+  for(const u of [unSales,unOps,unCosts])if(u)u();
+  unSales=db.collection('sales').where('date','>=',s).onSnapshot(snap=>{SD.sales={};snap.docs.forEach(d=>SD.sales[d.id]={...d.data(),id:d.id});loaded()},onErr);
+  unOps=db.collection('ops').where('date','>=',s).onSnapshot(snap=>{SD.ops={};snap.docs.forEach(d=>SD.ops[d.id]={...d.data(),date:d.id});loaded()},onErr);
+  unCosts=db.collection('salecost').where('date','>=',s).onSnapshot(snap=>{SD.costs={};snap.docs.forEach(d=>SD.costs[d.id]=d.data());SD.costsLoaded=true;loaded()},onErr);
 }
 window.bootApp=(adapter,info={})=>{
-  db=adapter;S.err='';S.role=info.role||'admin';S.who=info.who||'';
+  db=adapter;S.err='';S.role=info.role||'admin';S.who=info.who||'';S.whoId=info.whoId||'';
   const isC=S.role==='cashier';if(isC){S.tab='sell';document.getElementById('tabs').hidden=true;document.getElementById('pills').hidden=true}
   loadTimer=setTimeout(()=>{S.err='البيانات بتتأخر في التحميل، ممكن تكون مش محدثة.';render()},10000);
-  db.collection('items').onSnapshot(s=>{S.items={};s.docs.forEach(d=>S.items[d.id]={...d.data(),id:d.id});S.itemsLoaded=true;subscribeDays();render()},e=>toast('خطأ في الأصناف',true));
+  db.collection('items').onSnapshot(s=>{itemPub={};s.docs.forEach(d=>itemPub[d.id]=d.data());mergeItems();S.itemsLoaded=true;subscribeDays();rebuildDays();render()},e=>toast('خطأ في الأصناف',true));
   db.collection('customers').onSnapshot(s=>{S.customers={};s.docs.forEach(d=>S.customers[d.id]={...d.data(),id:d.id});render()},()=>{});
-  if(!isC)db.collection('requests').onSnapshot(s=>{S.requests={};s.docs.forEach(d=>S.requests[d.id]={...d.data(),id:d.id});render()},()=>{});
-  if(!isC)db.collection('cashiers').onSnapshot(s=>{S.cashiers={};s.docs.forEach(d=>S.cashiers[d.id]={...d.data(),id:d.id});render()},()=>{});
-  if(isC){subscribeDays();return}
+  if(isC){db.doc('pub/settings').onSnapshot(s=>{if(s.exists)S.settings={...S.settings,capPct:s.data().capPct};render()},()=>{});return}
+  db.collection('itemcost').onSnapshot(s=>{itemCost={};s.docs.forEach(d=>itemCost[d.id]=d.data());itemCostLoaded=true;mergeItems();rebuildDays();render()},()=>{});
+  db.collection('requests').onSnapshot(s=>{S.requests={};s.docs.forEach(d=>S.requests[d.id]={...d.data(),id:d.id});render()},()=>{});
+  db.collection('cashiers').onSnapshot(s=>{S.cashiers={};s.docs.forEach(d=>S.cashiers[d.id]={...d.data(),id:d.id});render()},()=>{});
   db.collection('ledger').onSnapshot(s=>{S.ledger={};s.docs.forEach(d=>S.ledger[d.id]=d.data());render()},()=>{});
-  db.doc('settings/main').onSnapshot(s=>{if(s.exists)S.settings={...S.settings,...s.data()};render()},()=>{});
+  db.collection('ledgerq').onSnapshot(s=>{S.ledgerq={};s.docs.forEach(d=>S.ledgerq[d.id]={...d.data(),id:d.id});drainQueue();render()},()=>{});
+  db.doc('settings/main').onSnapshot(s=>{if(s.exists)S.settings={...S.settings,...s.data()};render();if(s.exists&&s.data().v!==2)migrate()},()=>{});
   db.collection('counts').orderBy('t','desc').limit(400).onSnapshot(s=>{S.counts=s.docs.map(d=>({...d.data(),id:d.id}));subscribeDays();render()},()=>{});
 };
+const draining=new Set();
+function drainQueue(){
+  // Credit entries a cashier sent: move each into the customer's account, then remove it from the queue.
+  for(const q of Object.values(S.ledgerq||{})){if(draining.has(q.id))continue;draining.add(q.id);
+    ledgerWrite(q.cid,x=>{if(!x.entries.some(e=>e.id===q.entry.id))x.entries.push(q.entry)}).then(()=>db.doc('ledgerq/'+q.id).delete()).catch(()=>{}).finally(()=>draining.delete(q.id));}
+}
+const COST_KEYS=['cost','open','t0','d'];
+function putItem(id,full){
+  const pub={},cost={};for(const [k,v] of Object.entries(full)){if(k==='id')continue;(COST_KEYS.includes(k)?cost:pub)[k]=v}
+  return db.doc('itemcost/'+id).set(cost).then(()=>db.doc('items/'+id).set(pub));
+}
+let migrating=false;
+async function migrate(){
+  // One-time move to the safer layout: costs, purchases, expenses and collections out of what a cashier can read.
+  if(migrating)return;migrating=true;
+  try{
+    const its=await db.collection('items').get();
+    for(const d of its.docs){const x=d.data();if('cost' in x||'open' in x)await putItem(d.id,{...(itemCost[d.id]||{}),...x})}
+    const days=await db.collection('days').get();
+    for(const d of days.docs){const x=d.data(),date=x.date||d.id;
+      for(const sl of x.sales||[]){const {cost,...rest}=sl;const lc=(sl.lines||[]).map(l=>num(l.c));
+        await db.doc('sales/'+sl.id).set({...rest,date,lines:(sl.lines||[]).map(({c,...l})=>l)});
+        await db.doc('salecost/'+sl.id).set({date,lc,cost:num(cost)})}
+      const ref=db.doc('ops/'+date),cur=await ref.get(),o=cur.exists?cur.data():{};
+      const mergeArr=(a=[],b=[])=>[...a,...b.filter(r=>!a.some(z=>z.id===r.id))];
+      await ref.set({date,purchases:mergeArr(o.purchases,x.purchases),expenses:mergeArr(o.expenses,x.expenses),collections:mergeArr(o.collections,x.collections)});
+      await db.doc('days/'+d.id).delete();}
+    await db.doc('pub/settings').set({capPct:num(S.settings.capPct)});
+    await db.doc('settings/main').update({v:2});
+  }catch(e){toast('نقل البيانات ما خلصش، هيتعاد لوحده: '+(e.code||''),true)}
+  migrating=false;
+}
 const SEED=[["preworkout","Pre workout (سكوب)",35,60,1],["redbull","Redbull",52.08,70,2],["monster","Monster",54.17,70,3],["coffee","قهوة",13.57,30,4],["water-big","مياه كبيرة",9.17,20,5,63],["pepsi-diet","Pepsi Diet",13.75,20,6,22],["water-small","مياه صغيرة",5.5,10,7,42],["tea","شاي",0.97,10,8,100],["shake","بروتين شيك (سكوب)",56.67,80,9],["ricecake-pb","Rice cake بزبدة فول سوداني",19.33,40,10,0,"ricecake"],["proteinbar","بروتين بار",11.25,25,11,3],["balance","Balance",12,25,12],["ricecake","Rice cake",15,25,13],["fury","فيوري",17.5,25,14,12],["ulker","اولكر",2.81,5,15,24],["digestive","دايجيستف",15.5,25,16,8],["tuc","توك",4.17,10,17,24],["coffeemix","كوفي ميكس",5.75,15,18,12]];
 async function seedItems(){
   if(!db||Object.keys(S.items).length)return;
   const t0=Date.now(),d=today();
-  for(const [id,name,cost,price,o,open=0,link=''] of SEED)await db.doc('items/'+id).set({name,cost,price,o,open,link,active:true,t0,d});
-  await db.doc('settings/main').set({rent:4000,capPct:15,openCash:0,openInsta:0});
+  for(const [id,name,cost,price,o,open=0,link=''] of SEED)await putItem(id,{name,cost,price,o,open,link,active:true,t0,d});
+  await db.doc('settings/main').set({rent:4000,capPct:15,openCash:0,openInsta:0,v:2});await db.doc('pub/settings').set({capPct:15});
   toast('اتحمّلت الأصناف');
 }
 function dayWrite(date,fn,ok){
   if(!db){toast('الحفظ مش متاح',true);return}
   wq=wq.then(async()=>{
-    const ref=db.doc('days/'+date);const snap=await ref.get();
+    const ref=db.doc('ops/'+date);const snap=await ref.get();
     const d=snap.exists?JSON.parse(JSON.stringify(snap.data())):{date};
-    d.date=date;d.sales=d.sales||[];d.purchases=d.purchases||[];d.expenses=d.expenses||[];d.collections=d.collections||[];
+    d.date=date;delete d.sales;d.purchases=d.purchases||[];d.expenses=d.expenses||[];d.collections=d.collections||[];
     fn(d);await ref.set(d);if(ok)toast(ok);
   }).catch(e=>toast('ما اتحفظش: '+(e.code||e.message||''),true));
   return wq;
 }
 
+function saleAdd(sale,ok){
+  const {cost,...rest}=sale;const pub={...rest,date:today(),byId:S.whoId,lines:sale.lines.map(({c,...l})=>l)};
+  wq=wq.then(async()=>{await db.doc('sales/'+sale.id).set(pub);
+    if(S.role!=='cashier')await db.doc('salecost/'+sale.id).set({date:pub.date,lc:sale.lines.map(l=>l.c),cost:sale.cost});if(ok)toast(ok)})
+  .catch(e=>toast('البيع ما اتسجلش: '+(e.code||''),true));return wq;
+}
+function creditAdd(cid,entry){
+  if(S.role==='cashier')return db.doc('ledgerq/'+entry.id).set({cid,entry,by:S.whoId}).catch(e=>toast('الآجل ما اتسجلش: '+(e.code||''),true));
+  return ledgerWrite(cid,x=>x.entries.push(entry));
+}
 function ledgerWrite(cid,fn){
   wq=wq.then(async()=>{const ref=db.doc('ledger/'+cid);const snap=await ref.get();
     const d=snap.exists?JSON.parse(JSON.stringify(snap.data())):{entries:[]};d.entries=d.entries||[];fn(d);await ref.set(d);
   }).catch(e=>toast('حساب العميل ما اتحدثش: '+(e.code||''),true));return wq;
 }
-const bal=id=>(S.ledger[id]?.entries||[]).reduce((a,e)=>a+(e.type==='pay'?-e.amount:e.amount),0);
+const bal=id=>[...(S.ledger[id]?.entries||[]),...Object.values(S.ledgerq||{}).filter(q=>q.cid===id&&!(S.ledger[id]?.entries||[]).some(e=>e.id===q.entry.id)).map(q=>q.entry)].reduce((a,e)=>a+(e.type==='pay'?-e.amount:e.amount),0);
 const custList=()=>Object.values(S.customers).filter(c=>c.active!==false).sort((a,b)=>a.name.localeCompare(b.name,'ar'));
 const totalOut=()=>custList().reduce((a,c)=>a+bal(c.id),0);
 
@@ -365,7 +434,9 @@ function report(){
 let fetching='';
 async function fetchRange(f,to){
   const key=f+'|'+to;if(fetching===key||!db)return;fetching=key;
-  try{const s=await db.collection('days').where('date','>=',f).where('date','<=',to).get();S.range={key,docs:s.docs.map(d=>d.data())}}
+  try{const q=c=>db.collection(c).where('date','>=',f).where('date','<=',to).get();
+    const [a,o,c]=await Promise.all([q('sales'),q('ops'),q('salecost')]);const cm={};c.docs.forEach(d=>cm[d.id]=d.data());
+    S.range={key,docs:Object.values(assemble(a.docs.map(d=>({...d.data(),id:d.id})),o.docs.map(d=>({...d.data(),date:d.id})),cm))}}
   catch(e){S.range={key,docs:[]};toast('مش قادر يجيب الفترة',true)}
   fetching='';render();
 }
@@ -440,16 +511,17 @@ document.addEventListener('click',ev=>{
       sale.cust=cid;sale.custName=S.customers[cid]?.name||nn;
       const paid=r2(pays.cash+pays.insta);
       const note=lines.map(l=>l.n+' × '+l.q).join('، ')+(paid>0?' (دفع '+fmt(paid)+' من '+fmt(tot)+')':'');
-      dayWrite(today(),x=>x.sales.push(sale),'اتسجل '+fmt(pays.credit)+' آجل على '+sale.custName);
-      ledgerWrite(cid,x=>x.entries.push({id:sale.id,t:sale.t,date:today(),type:'sale',amount:pays.credit,note}));
-    } else dayWrite(today(),x=>x.sales.push(sale),'اتسجل البيع: '+fmt(sale.total));
+      saleAdd(sale,'اتسجل '+fmt(pays.credit)+' آجل على '+sale.custName);
+      creditAdd(cid,{id:sale.id,t:sale.t,date:today(),type:'sale',amount:pays.credit,note});
+    } else saleAdd(sale,'اتسجل البيع: '+fmt(sale.total));
     S.cart={};S.disc='none';S.discAmt='';S.split={cash:'',insta:''};S.cust='';S.newCust='';S.pay='cash';render();return;
   }
   if(d.disc){S.disc=d.disc;render();return}
   if(d.del){
     if(b.dataset.armed!=='1'){const o=b.textContent;b.dataset.armed='1';b.textContent='متأكد؟';setTimeout(()=>{if(b.isConnected){b.dataset.armed='';b.textContent=o}},3000);return}
     const [kind,id]=d.del.split(':');const row=(S.days[today()]?.[kind]||[]).find(r=>r.id===id);
-    dayWrite(today(),x=>{x[kind]=x[kind].filter(r=>r.id!==id)},'اتحذف');
+    if(kind==='sales'){Promise.all([db.doc('sales/'+id).delete(),db.doc('salecost/'+id).delete(),db.doc('ledgerq/'+id).delete()]).then(()=>toast('اتلغت الفاتورة')).catch(()=>toast('ما اتلغتش',true))}
+    else dayWrite(today(),x=>{x[kind]=x[kind].filter(r=>r.id!==id)},'اتحذف');
     if(row&&row.cust)ledgerWrite(row.cust,x=>{x.entries=x.entries.filter(e=>e.id!==id)});return;
   }
   if(d.delcol){
@@ -511,18 +583,18 @@ document.addEventListener('submit',ev=>{ev.preventDefault();const f=ev.target,v=
     if(!nn||q<=0||!(np>0)){toast('اكتب اسم الصنف وسعر البيع والكمية',true);return}
     if(itemList().some(i=>i.name===nn)){toast('الصنف ده موجود، اختاره من القائمة',true);return}
     const id=uid(),t0=Date.now()-1000,o=Math.max(0,...Object.values(S.items).map(i=>num(i.o)))+1;
-    db.doc('items/'+id).set({name:nn,cost:r2(tot/q),price:np,o,open:0,link:'',active:true,t0,d:today()}).then(()=>{
+    putItem(id,{name:nn,cost:r2(tot/q),price:np,o,open:0,link:'',active:true,t0,d:today()}).then(()=>{
       dayWrite(today(),x=>x.purchases.push({id:uid(),t:Date.now(),i:id,n:nn,q,total:r2(tot),pay:v.pay}),'اتضاف '+nn+' واتسجلت المشتريات');
     }).catch(()=>toast('الصنف ما اتحفظش',true));
     f.reset();document.getElementById('newFields').hidden=true;return}
   if(f.id==='fBuy'){const it=S.items[v.i];const q=num(v.q),tot=num(v.total);if(!it||q<=0)return;
     const unit=tot/q;dayWrite(today(),x=>x.purchases.push({id:uid(),t:Date.now(),i:it.id,n:it.name,q,total:r2(tot),pay:v.pay}),'اتسجلت المشتريات');
-    if(v.upd){const c=it.link&&S.items[it.link]?unit+num(S.items[it.link].cost):unit;db.doc('items/'+it.id).update({cost:r2(c)}).catch(()=>{})}
+    if(v.upd){const c=it.link&&S.items[it.link]?unit+num(S.items[it.link].cost):unit;db.doc('itemcost/'+it.id).update({cost:r2(c)}).catch(()=>{})}
     f.reset();}
   if(f.id==='fExp'){const a=num(v.amount);if(a<=0)return;dayWrite(today(),x=>x.expenses.push({id:uid(),t:Date.now(),cat:v.cat,note:v.note||'',amount:r2(a),pay:v.pay}),'اتسجل المصروف');f.reset()}
   if(f.id==='fItem'){const isNew=S.edit==='new',id=isNew?uid():S.edit;const base=isNew?{active:true,t0:Date.now(),d:today(),open:num(v.open)}:JSON.parse(JSON.stringify(S.items[id]||{}));delete base.id;
     const doc={...base,name:v.name.trim(),cost:num(v.cost),price:num(v.price),o:num(v.o),link:v.link||''};
-    db.doc('items/'+id).set(doc).then(()=>{S.edit=null;toast('اتحفظ');render()}).catch(()=>toast('ما اتحفظش',true))}
+    putItem(id,doc).then(()=>{S.edit=null;toast('اتحفظ');render()}).catch(()=>toast('ما اتحفظش',true))}
   if(f.id==='fCust'){const n=(v.name||'').trim();if(!n)return;const id=uid(),o=num(v.open);
     db.doc('customers/'+id).set({name:n,phone:(v.phone||'').trim(),active:true,t0:Date.now()}).then(()=>{toast('اتضاف '+n);f.reset()}).catch(()=>toast('ما اتحفظش',true));
     if(o>0)ledgerWrite(id,x=>x.entries.push({id:uid(),t:Date.now(),date:today(),type:'open',amount:r2(o),note:'دين قديم'}));}
@@ -534,7 +606,7 @@ document.addEventListener('submit',ev=>{ev.preventDefault();const f=ev.target,v=
   if(f.id==='fCashier'){let d=String(v.phone||'').replace(/\D/g,'');if(d.startsWith('0020'))d=d.slice(2);if(d.startsWith('0'))d='2'+d;
     if(!/^201\d{9}$/.test(d)){toast('رقم الموبايل مش مظبوط',true);return}
     db.doc('cashiers/'+d).set({name:(v.name||'').trim(),t:Date.now()}).then(()=>{toast('اتضاف الكاشير');f.reset()}).catch(()=>toast('ما اتحفظش',true));return}
-  if(f.id==='fSet'){db.doc('settings/main').set({rent:num(v.rent),capPct:num(v.capPct),openCash:num(v.openCash),openInsta:num(v.openInsta)}).then(()=>toast('اتحفظت الإعدادات')).catch(()=>toast('ما اتحفظش',true))}
+  if(f.id==='fSet'){db.doc('settings/main').set({rent:num(v.rent),capPct:num(v.capPct),openCash:num(v.openCash),openInsta:num(v.openInsta),v:S.settings.v||2}).then(()=>db.doc('pub/settings').set({capPct:num(v.capPct)})).then(()=>toast('اتحفظت الإعدادات')).catch(()=>toast('ما اتحفظش',true))}
 });
 render();
 }
