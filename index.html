@@ -115,7 +115,7 @@ td.num,th.num{text-align:end;white-space:nowrap;font-variant-numeric:tabular-num
 <script type="module" src="firebase-adapter.js?v=8"></script>
 <script>
 {
-const S={items:{},settings:{rent:4000,capPct:15,openCash:0,openInsta:0},days:{},counts:[],cart:{},pay:'cash',disc:'none',discAmt:'',split:{cash:'',insta:''},tab:'sell',period:'today',from:'',to:'',edit:null,cc:{cash:'',insta:''},sc:{},range:null,loaded:false,err:'',role:'admin',who:'',cashiers:{},requests:{},customers:{},ledger:{},cust:'',newCust:'',selCust:null};
+const S={items:{},settings:{rent:4000,capPct:15,openCash:0,openInsta:0,instaNo:'01113288951'},days:{},counts:[],cart:{},pay:'cash',disc:'none',discAmt:'',split:{cash:'',insta:''},tab:'sell',period:'today',from:'',to:'',edit:null,cc:{cash:'',insta:''},sc:{},range:null,loaded:false,err:'',role:'admin',who:'',cashiers:{},requests:{},customers:{},ledger:{},cust:'',newCust:'',selCust:null};
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>{const n=parseFloat(String(v).replace(',','.'));return isFinite(n)?n:0};
@@ -215,7 +215,7 @@ window.bootApp=(adapter,info={})=>{
   loadTimer=setTimeout(()=>{S.err='البيانات بتتأخر في التحميل، ممكن تكون مش محدثة.';render()},10000);
   db.collection('items').onSnapshot(s=>{itemPub={};s.docs.forEach(d=>itemPub[d.id]=d.data());mergeItems();S.itemsLoaded=true;subscribeDays();rebuildDays();render()},e=>toast('خطأ في الأصناف',true));
   db.collection('customers').onSnapshot(s=>{S.customers={};s.docs.forEach(d=>S.customers[d.id]={...d.data(),id:d.id});render()},()=>{});
-  if(isC){db.doc('pub/settings').onSnapshot(s=>{if(s.exists)S.settings={...S.settings,capPct:s.data().capPct};render()},()=>{});return}
+  if(isC){db.doc('pub/settings').onSnapshot(s=>{if(s.exists)S.settings={...S.settings,capPct:s.data().capPct,instaNo:s.data().instaNo||S.settings.instaNo};render()},()=>{});return}
   db.collection('itemcost').onSnapshot(s=>{itemCost={};s.docs.forEach(d=>itemCost[d.id]=d.data());itemCostLoaded=true;mergeItems();rebuildDays();render()},()=>{});
   db.collection('requests').onSnapshot(s=>{S.requests={};s.docs.forEach(d=>S.requests[d.id]={...d.data(),id:d.id});render()},()=>{});
   db.collection('cashiers').onSnapshot(s=>{S.cashiers={};s.docs.forEach(d=>S.cashiers[d.id]={...d.data(),id:d.id});render()},()=>{});
@@ -331,6 +331,7 @@ function sell(){
   <div class="row" style="margin:14px 0 10px"><span class="muted">الخصم</span><div class="seg" role="group" aria-label="الخصم"><button data-disc="none" aria-pressed="${S.disc==='none'}">بدون</button><button data-disc="cap" aria-pressed="${S.disc==='cap'}">كابتن ${fmt(S.settings.capPct||0)}%</button><button data-disc="amt" aria-pressed="${S.disc==='amt'}">مبلغ</button></div>
   ${S.disc==='amt'?`<input id="discAmt" type="number" inputmode="decimal" min="0" step="any" placeholder="مبلغ الخصم" aria-label="مبلغ الخصم" value="${esc(S.discAmt)}" style="max-width:140px">`:''}</div>
   <div class="row" style="margin-bottom:12px"><span class="muted">الدفع</span><div class="seg" role="group" aria-label="طريقة الدفع"><button data-pay="cash" aria-pressed="${S.pay==='cash'}">كاش</button><button data-pay="insta" aria-pressed="${S.pay==='insta'}">إنستاباي</button><button data-pay="credit" aria-pressed="${S.pay==='credit'}">آجل</button><button data-pay="split" aria-pressed="${S.pay==='split'}">مقسّم</button></div></div>
+  ${(S.pay==='insta'||S.pay==='split')&&S.settings.instaNo?`<div class="row between card" style="padding:10px 14px;margin-bottom:12px;border-color:var(--acc)"><span class="muted">رقم إنستاباي للتحويل</span><strong dir="ltr" style="font-size:22px;letter-spacing:1px">${esc(S.settings.instaNo)}</strong></div>`:''}
   ${S.pay==='split'?`<div class="form" style="margin-bottom:8px"><label>المدفوع كاش<input id="splitCash" type="number" inputmode="decimal" min="0" step="any" value="${esc(S.split.cash)}"></label><label>المدفوع إنستاباي<input id="splitInsta" type="number" inputmode="decimal" min="0" step="any" value="${esc(S.split.insta)}"></label></div>
   <p class="muted" style="margin:0 0 12px">${rest>0.004?'الباقي <strong class="neg">'+fmt(rest)+'</strong> هيتسجل آجل على العميل':rest<-0.004?'<strong class="neg">المدفوع أكتر من الإجمالي بـ '+fmt(-rest)+'</strong>':'المبلغ متغطي كله'}</p>`:''}
   ${needCust?`<div class="form" style="margin-bottom:12px"><label>العميل<select id="custSel"><option value="">اختار العميل</option>${custList().map(c=>`<option value="${esc(c.id)}" ${S.cust===c.id?'selected':''}>${esc(c.name)}${S.role==='cashier'?'':' (عليه '+fmt(bal(c.id))+')'}</option>`).join('')}</select></label><label>أو عميل جديد<input id="newCust" maxlength="60" placeholder="اسم العميل" value="${esc(S.newCust)}"></label><label>موبايل العميل الجديد (اختياري)<input id="newCustPhone" type="tel" inputmode="tel" dir="ltr" maxlength="20" placeholder="01xxxxxxxxx" value="${esc(S.newCustPhone||'')}"></label></div>`:''}
@@ -463,6 +464,7 @@ function items(){
   <label>خصم الكباتن %<input name="capPct" type="number" step="any" min="0" max="100" value="${esc(S.settings.capPct)}"></label>
   <label>كاش الدرج في البداية<input name="openCash" type="number" step="any" value="${esc(S.settings.openCash)}"></label>
   <label>رصيد إنستاباي في البداية<input name="openInsta" type="number" step="any" value="${esc(S.settings.openInsta)}"></label>
+  <label>رقم إنستاباي اللي بيظهر في البيع<input name="instaNo" type="tel" dir="ltr" maxlength="20" value="${esc(S.settings.instaNo||'')}"></label>
   <button class="btn dark">احفظ الإعدادات</button></form>
   <p class="muted">رصيد البداية بيتستخدم لحد أول جرد درج، وبعدها البرنامج بيبدأ من اللي اتعدّ.</p>`;
 }
@@ -607,7 +609,7 @@ document.addEventListener('submit',ev=>{ev.preventDefault();const f=ev.target,v=
   if(f.id==='fCashier'){let d=String(v.phone||'').replace(/\D/g,'');if(d.startsWith('0020'))d=d.slice(2);if(d.startsWith('0'))d='2'+d;
     if(!/^201\d{9}$/.test(d)){toast('رقم الموبايل مش مظبوط',true);return}
     db.doc('cashiers/'+d).set({name:(v.name||'').trim(),t:Date.now()}).then(()=>{toast('اتضاف الكاشير');f.reset()}).catch(()=>toast('ما اتحفظش',true));return}
-  if(f.id==='fSet'){db.doc('settings/main').set({rent:num(v.rent),capPct:num(v.capPct),openCash:num(v.openCash),openInsta:num(v.openInsta),v:S.settings.v||2}).then(()=>db.doc('pub/settings').set({capPct:num(v.capPct)})).then(()=>toast('اتحفظت الإعدادات')).catch(()=>toast('ما اتحفظش',true))}
+  if(f.id==='fSet'){db.doc('settings/main').set({rent:num(v.rent),capPct:num(v.capPct),openCash:num(v.openCash),openInsta:num(v.openInsta),instaNo:(v.instaNo||'').trim(),v:S.settings.v||2}).then(()=>db.doc('pub/settings').set({capPct:num(v.capPct),instaNo:(v.instaNo||'').trim()})).then(()=>toast('اتحفظت الإعدادات')).catch(()=>toast('ما اتحفظش',true))}
 });
 render();
 }
