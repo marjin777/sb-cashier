@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>كاشير SB Academy</title>
+<meta name="build" content="1796262535">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&display=swap" rel="stylesheet">
 <style>
@@ -111,6 +112,13 @@ td.num,th.num{text-align:end;white-space:nowrap;font-variant-numeric:tabular-num
 </nav>
 <main id="main" hidden></main>
 <div id="toast" role="status" aria-live="polite"></div>
+<script>
+// Open the newest version: if the server has a newer build than this cached page, reload once onto it.
+fetch(location.pathname+'?nc='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{
+  const m=t.match(/<meta name="build" content="(\d+)">/),cur=document.querySelector('meta[name=build]')?.content;
+  if(m&&cur&&m[1]!==cur)location.replace(location.pathname+'?b='+m[1]);
+}).catch(()=>{});
+</script>
 <script src="config.js?v=5"></script>
 <script type="module" src="firebase-adapter.js?v=8"></script>
 <script>
